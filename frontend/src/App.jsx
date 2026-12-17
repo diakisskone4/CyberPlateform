@@ -67,7 +67,7 @@ function App() {
             }
           />
           <Route
-            path="/quiz/module/:quizId"
+            path="/quiz/module/:moduleId"
             element={
               <ProtectedRoute>
                 <QuizView />

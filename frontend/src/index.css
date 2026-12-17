@@ -508,3 +508,14 @@ main > * {
   color: #fff;
   text-align: center;
 }
+
+/* Impression : uniquement le certificat, en paysage */
+@media print {
+  @page { size: A4 landscape; margin: 0; }
+  body * { visibility: hidden !important; }
+  .certificate-print-area, .certificate-print-area * { visibility: visible !important; }
+  .certificate-print-area {
+    position: fixed; left: 0; top: 0; width: 100vw;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+}

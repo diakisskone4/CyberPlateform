@@ -46,7 +46,7 @@ const Home = () => {
             {/* Description */}
             <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
               Formations professionnelles d'élite : <strong>Analyste SOC</strong>, <strong>Hacking Éthique (Pentest)</strong> et <strong>Hygiène Numérique</strong>. 
-              Regardez les <strong>2 premières vidéos de chaque module gratuitement</strong> et débloquez la suite en toute simplicité via <strong>Orange Money</strong>.
+              Toutes nos formations sont <strong>100% gratuites</strong> : vidéos, quiz, examen final et certificat.
             </p>
 
             {/* CTA Buttons */}
@@ -59,16 +59,6 @@ const Home = () => {
                 <CheckCircle className="w-5 h-5 text-cyan-400" />
                 Vérifier un Diplôme (QR Code)
               </Link>
-            </div>
-
-            {/* Orange Money Banner */}
-            <div className="pt-6">
-              <div className="inline-flex flex-wrap items-center gap-3 p-3 px-5 rounded-2xl bg-orange-500/10 border border-orange-500/30 text-xs text-orange-300">
-                <Smartphone className="w-4 h-4 text-orange-400 shrink-0" />
-                <span>Paiement certifié Orange Money Mali : <strong className="text-white font-mono text-sm">+223 72 61 92 78</strong></span>
-                <span className="hidden sm:inline text-orange-500">•</span>
-                <span className="text-slate-300">Déblocage ciblé par module ou certification</span>
-              </div>
             </div>
           </div>
           <div className="hero-console" aria-label="Apercu du centre de supervision Cyber WTA">
@@ -109,28 +99,16 @@ const Home = () => {
 
       {/* 4 Key Pillars */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           <div className="glass-card p-6 space-y-3">
             <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               <Unlock className="w-6 h-6" />
             </div>
             <h3 className="font-heading font-bold text-lg text-white">
-              2 Vidéos Gratuites
+              100% Gratuit
             </h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Découvrez la qualité pédagogique de chaque module sans débourser un franc. Les deux premières leçons sont 100% en accès libre.
-            </p>
-          </div>
-
-          <div className="glass-card p-6 space-y-3">
-            <div className="w-12 h-12 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400">
-              <Smartphone className="w-6 h-6" />
-            </div>
-            <h3 className="font-heading font-bold text-lg text-white">
-              Orange Money Direct
-            </h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Réglez via le numéro officiel <strong>+223 72 61 92 78</strong>. Téléversez votre reçu et vos cours payants sont activés automatiquement après vérification.
+              Toutes les vidéos, quiz et certificats sont accessibles sans débourser un franc.
             </p>
           </div>
 
@@ -235,7 +213,7 @@ const Home = () => {
                   <div>
                     <span className="text-[10px] text-slate-500 block uppercase">Certification</span>
                     <span className="font-heading font-black text-xl text-cyan-400">
-                      {Number(cert.price).toLocaleString()} <span className="text-xs font-normal text-slate-400">FCFA</span>
+                      Gratuit
                     </span>
                   </div>
 
@@ -252,61 +230,6 @@ const Home = () => {
         </div>
       </section>
 
-      {/* How Orange Money Works Section */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="p-8 sm:p-12 rounded-3xl glass-card border border-orange-500/20 bg-gradient-to-b from-orange-500/5 to-transparent space-y-8">
-          <div className="text-center max-w-2xl mx-auto space-y-3">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-orange-400 flex items-center justify-center gap-1.5">
-              <Smartphone className="w-4 h-4" />
-              Procédure de Paiement Simplifiée
-            </span>
-            <h2 className="font-heading font-black text-2xl sm:text-3xl text-white">
-              Comment débloquer vos formations via Orange Money ?
-            </h2>
-            <p className="text-xs text-slate-400">
-              Un système clair et transparent : votre paiement est rattaché au cours précis de votre choix.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-3 relative">
-              <span className="w-8 h-8 rounded-full bg-orange-500 text-black font-heading font-black flex items-center justify-center text-sm">
-                1
-              </span>
-              <h4 className="font-heading font-bold text-base text-white">
-                Choisissez votre Cible
-              </h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Optez pour la <strong>Certification complète</strong> ou achetez uniquement le <strong>Module spécifique</strong> qui vous intéresse.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-3 relative">
-              <span className="w-8 h-8 rounded-full bg-orange-500 text-black font-heading font-black flex items-center justify-center text-sm">
-                2
-              </span>
-              <h4 className="font-heading font-bold text-base text-white">
-                Transfert au +223 72 61 92 78
-              </h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Envoyez le montant correspondant depuis votre mobile ou l'application Orange Money et capturez le message reçu.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-3 relative">
-              <span className="w-8 h-8 rounded-full bg-orange-500 text-black font-heading font-black flex items-center justify-center text-sm">
-                3
-              </span>
-              <h4 className="font-heading font-bold text-base text-white">
-                Validation & Accès Immédiat
-              </h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Transmettez votre capture. Dès validation par l'administration, vos cours et vidéos payantes sont automatiquement déverrouillés !
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
     </div>
   );
 };

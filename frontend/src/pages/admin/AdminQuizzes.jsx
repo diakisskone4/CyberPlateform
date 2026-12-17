@@ -19,6 +19,8 @@ const AdminQuizzes = () => {
   // New question form state
   const [questionModalOpen, setQuestionModalOpen] = useState(false);
   const [questionText, setQuestionText] = useState('');
+  const [questionError, setQuestionError] = useState('');
+  const [savingQuestion, setSavingQuestion] = useState(false);
   const [explanation, setExplanation] = useState('');
   const [points, setPoints] = useState(1);
   const [choices, setChoices] = useState([
@@ -31,14 +33,16 @@ const AdminQuizzes = () => {
     fetchQuizzes();
   }, []);
 
-  const fetchQuizzes = async () => {
+  // keepId : garde la sélection sur ce quiz et rafraîchit ses questions
+  const fetchQuizzes = async (keepId = null) => {
     setLoading(true);
     try {
       const res = await learningAPI.getAdminQuizzes();
-      setQuizzes(res.data || []);
-      if (res.data?.length > 0 && !selectedQuiz) {
-        setSelectedQuiz(res.data[0]);
-      }
+      const list = res.data || [];
+      setQuizzes(list);
+      const wantedId = keepId ?? selectedQuiz?.id;
+      const refreshed = list.find((q) => q.id === wantedId);
+      setSelectedQuiz(refreshed || list[0] || null);
     } catch (err) {
       console.error(err);
     } finally {
@@ -83,8 +87,7 @@ const AdminQuizzes = () => {
       if (!payload.module) payload.module = null;
       const res = await learningAPI.createAdminQuiz(payload);
       setQuizModalOpen(false);
-      setSelectedQuiz(res.data);
-      await fetchQuizzes();
+      await fetchQuizzes(res.data.id);
     } catch (err) {
       const data = err.response?.data;
       setQuizError(data ? Object.entries(data).map(([field, messages]) => `${field}: ${Array.isArray(messages) ? messages.join(', ') : messages}`).join(' | ') : 'Impossible de créer ce quiz.');
@@ -106,9 +109,32 @@ const AdminQuizzes = () => {
     }));
   };
 
+  const resetQuestionForm = () => {
+    setQuestionText('');
+    setExplanation('');
+    setPoints(1);
+    setQuestionError('');
+    setChoices([
+      { text: '', is_correct: true },
+      { text: '', is_correct: false },
+      { text: '', is_correct: false }
+    ]);
+  };
+
   const handleCreateQuestion = async (e) => {
     e.preventDefault();
     if (!selectedQuiz) return;
+    const filled = choices.filter((c) => c.text.trim());
+    if (filled.length < 2) {
+      setQuestionError('Ajoutez au moins deux options de réponse.');
+      return;
+    }
+    if (!filled.some((c) => c.is_correct)) {
+      setQuestionError('Cochez la bonne réponse parmi les options remplies.');
+      return;
+    }
+    setSavingQuestion(true);
+    setQuestionError('');
     try {
       const qRes = await learningAPI.createAdminQuestion({
         quiz: selectedQuiz.id,
@@ -118,23 +144,44 @@ const AdminQuizzes = () => {
         order: (selectedQuiz.questions?.length || 0) + 1
       });
 
-      // Create choices
-      for (const ch of choices) {
-        if (ch.text.trim()) {
-          await learningAPI.createAdminChoice({
-            question: qRes.data.id,
-            text: ch.text,
-            is_correct: ch.is_correct
-          });
-        }
+      for (const ch of filled) {
+        await learningAPI.createAdminChoice({
+          question: qRes.data.id,
+          text: ch.text.trim(),
+          is_correct: ch.is_correct
+        });
       }
 
       setQuestionModalOpen(false);
-      setQuestionText('');
-      setExplanation('');
-      fetchQuizzes();
+      resetQuestionForm();
+      await fetchQuizzes(selectedQuiz.id);
     } catch (err) {
       console.error(err);
+      setQuestionError("Impossible d'enregistrer la question. Vérifiez les champs et réessayez.");
+    } finally {
+      setSavingQuestion(false);
+    }
+  };
+
+  const handleDeleteQuestion = async (questionId) => {
+    if (!window.confirm('Supprimer cette question et ses réponses ?')) return;
+    try {
+      await learningAPI.deleteAdminQuestion(questionId);
+      await fetchQuizzes(selectedQuiz?.id);
+    } catch (err) {
+      alert('Suppression impossible.');
+    }
+  };
+
+  const handleDeleteQuiz = async () => {
+    if (!selectedQuiz) return;
+    if (!window.confirm(`Supprimer l'évaluation « ${selectedQuiz.title} » et toutes ses questions ?`)) return;
+    try {
+      await learningAPI.deleteAdminQuiz(selectedQuiz.id);
+      setSelectedQuiz(null);
+      await fetchQuizzes(-1);
+    } catch (err) {
+      alert('Suppression impossible.');
     }
   };
 
@@ -215,13 +262,22 @@ const AdminQuizzes = () => {
                   </p>
                 </div>
 
-                <button
-                  onClick={() => setQuestionModalOpen(true)}
-                  className="btn-cyber text-xs px-4 py-2 flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  Ajouter une Question
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleDeleteQuiz}
+                    className="btn-secondary text-xs px-3 py-2 flex items-center gap-1.5 text-red-400 hover:text-red-300"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Supprimer
+                  </button>
+                  <button
+                    onClick={() => { resetQuestionForm(); setQuestionModalOpen(true); }}
+                    className="btn-cyber text-xs px-4 py-2 flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Ajouter une Question
+                  </button>
+                </div>
               </div>
 
               {/* Questions list */}
@@ -235,7 +291,12 @@ const AdminQuizzes = () => {
                         </span>
                         <h4 className="font-semibold text-white text-sm">{q.text}</h4>
                       </div>
-                      <span className="text-slate-500 font-mono">{q.points} pt</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-slate-500 font-mono">{q.points} pt</span>
+                        <button onClick={() => handleDeleteQuestion(q.id)} className="p-1 text-slate-500 hover:text-red-400" aria-label="Supprimer la question">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="space-y-1.5 pl-8">
@@ -281,6 +342,7 @@ const AdminQuizzes = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="glass-card p-6 sm:p-8 rounded-3xl border border-slate-700 max-w-lg w-full space-y-4">
             <h3 className="font-heading font-bold text-lg text-white">Ajouter une Question</h3>
+            {questionError && <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{questionError}</div>}
             <form onSubmit={handleCreateQuestion} className="space-y-3 text-xs">
               <div>
                 <label className="block text-slate-300 mb-1">Énoncé de la question *</label>
@@ -307,8 +369,8 @@ const AdminQuizzes = () => {
                       />
                       <input
                         type="text"
-                        required
-                        placeholder={`Option ${i + 1}`}
+                        required={i < 2}
+                        placeholder={`Option ${i + 1}${i >= 2 ? ' (facultative)' : ''}`}
                         value={c.text}
                         onChange={(e) => handleChoiceChange(i, 'text', e.target.value)}
                         className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
@@ -316,6 +378,11 @@ const AdminQuizzes = () => {
                     </div>
                   ))}
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 mb-1">Points</label>
+                <input type="number" min="1" value={points} onChange={(e) => setPoints(Number(e.target.value) || 1)} className="w-24 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white" />
               </div>
 
               <div>
@@ -330,7 +397,7 @@ const AdminQuizzes = () => {
 
               <div className="pt-2 flex justify-end gap-2">
                 <button type="button" onClick={() => setQuestionModalOpen(false)} className="btn-secondary text-xs px-3 py-1.5">Annuler</button>
-                <button type="submit" className="btn-cyber text-xs px-4 py-1.5">Enregistrer la Question</button>
+                <button type="submit" disabled={savingQuestion} className="btn-cyber text-xs px-4 py-1.5 disabled:opacity-50">{savingQuestion ? 'Enregistrement…' : 'Enregistrer la Question'}</button>
               </div>
             </form>
           </div>

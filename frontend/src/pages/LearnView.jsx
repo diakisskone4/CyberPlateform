@@ -491,12 +491,23 @@ const LearnView = () => {
             <p className="text-xs text-slate-400 leading-relaxed">
               Testez vos compétences théoriques et pratiques pour valider ce module et débloquer votre attestation.
             </p>
-            {courseDetail?.modules?.find(m => m.id === videoData?.module_id)?.id && (
+            {courseDetail?.modules?.find(m => m.id === videoData?.module_id)?.quiz_id ? (
               <Link
-                to={`/quiz/module/${videoData?.module_id}`}
+                to={`/quiz/${courseDetail.modules.find(m => m.id === videoData?.module_id).quiz_id}`}
                 className="btn-cyber w-full py-2 text-xs flex items-center justify-center gap-2"
               >
                 Passer le Quiz de ce Module
+                <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            ) : (
+              <p className="text-[11px] text-slate-500 font-mono">Aucun quiz pour ce module pour le moment.</p>
+            )}
+            {courseDetail?.final_exam_id && (
+              <Link
+                to={`/quiz/${courseDetail.final_exam_id}`}
+                className="btn-secondary w-full py-2 text-xs flex items-center justify-center gap-2"
+              >
+                Passer l'Examen Final
                 <ChevronRight className="w-3.5 h-3.5" />
               </Link>
             )}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { 
   Award, Clock, CheckCircle, XCircle, AlertCircle, 
@@ -9,7 +9,8 @@ import { learningAPI } from '../api';
 import { useAuth } from '../context/AuthContext';
 
 const QuizView = () => {
-  const { quizId: moduleIdParam } = useParams();
+  // /quiz/:quizId (examen final ou quiz par ID) ou /quiz/module/:moduleId
+  const { quizId, moduleId } = useParams();
   const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
@@ -19,38 +20,47 @@ const QuizView = () => {
   const [submitting, setSubmitting] = useState(false);
   const [results, setResults] = useState(null);
   const [timeLeft, setTimeLeft] = useState(0);
+  const [submitError, setSubmitError] = useState('');
+
+  // Références à jour pour la soumission automatique à la fin du chrono
+  // (évite d'envoyer des réponses vides à cause d'une closure périmée).
+  const answersRef = useRef({});
+  const submittingRef = useRef(false);
+  const resultsRef = useRef(null);
+  useEffect(() => { answersRef.current = selectedAnswers; }, [selectedAnswers]);
+  useEffect(() => { resultsRef.current = results; }, [results]);
 
   useEffect(() => {
     fetchQuiz();
-  }, [moduleIdParam]);
+  }, [quizId, moduleId]);
 
-  // Countdown timer
+  // Countdown timer (un seul intervalle par tentative)
   useEffect(() => {
     if (!quizData || results) return;
-    if (timeLeft <= 0) return;
-
     const timer = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleSubmit(); // auto submit on time out
-          return 0;
-        }
-        return prev - 1;
-      });
+      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
-
     return () => clearInterval(timer);
-  }, [timeLeft, quizData, results]);
+  }, [quizData, results]);
+
+  // Soumission automatique quand le temps est écoulé
+  useEffect(() => {
+    if (quizData && !results && timeLeft === 0 && !loading) {
+      handleSubmit();
+    }
+  }, [timeLeft]);
 
   const fetchQuiz = async () => {
     setLoading(true);
     try {
-      const res = await learningAPI.getQuizByModule(moduleIdParam);
+      const res = moduleId
+        ? await learningAPI.getQuizByModule(moduleId)
+        : await learningAPI.getQuizDetail(quizId);
       setQuizData(res.data.quiz);
       setTimeLeft((res.data.quiz.time_limit_minutes || 15) * 60);
     } catch (err) {
       console.error(err);
+      setQuizData(null);
     } finally {
       setLoading(false);
     }
@@ -66,12 +76,15 @@ const QuizView = () => {
 
   const handleSubmit = async (e) => {
     if (e) e.preventDefault();
-    if (submitting || results) return;
+    if (submittingRef.current || resultsRef.current || !quizData) return;
 
+    submittingRef.current = true;
     setSubmitting(true);
+    setSubmitError('');
     try {
-      const res = await learningAPI.submitQuiz(quizData.id, { answers: selectedAnswers });
+      const res = await learningAPI.submitQuiz(quizData.id, { answers: answersRef.current });
       setResults(res.data);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
 
       if (res.data.passed) {
         confetti({
@@ -82,7 +95,9 @@ const QuizView = () => {
       }
     } catch (err) {
       console.error(err);
+      setSubmitError("L'envoi de vos réponses a échoué. Vérifiez votre connexion et réessayez.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -298,6 +313,11 @@ const QuizView = () => {
         })}
 
         {/* Submit Quiz Action */}
+        {!results && submitError && (
+          <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />{submitError}
+          </div>
+        )}
         {!results && (
           <div className="pt-4 flex items-center justify-end gap-4">
             <button

@@ -47,35 +47,22 @@ class ModuleSerializer(serializers.ModelSerializer):
     chapters = ChapterSerializer(many=True, read_only=True)
     total_videos = serializers.ReadOnlyField()
     is_accessible = serializers.SerializerMethodField()
+    quiz_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Module
         fields = [
             'id', 'certification', 'title', 'order', 'description',
-            'price', 'total_videos', 'is_accessible', 'chapters'
+            'price', 'total_videos', 'is_accessible', 'quiz_id', 'chapters'
         ]
 
     def get_is_accessible(self, obj):
-        # Le premier module (Module 1) de chaque certification est toujours accessible.
-        first_module = Module.objects.filter(
-            certification=obj.certification
-        ).order_by('order', 'id').first()
-        if first_module and obj.id == first_module.id:
-            return True
+        # Formations gratuites : tous les modules sont accessibles.
+        return True
 
-        request = self.context.get('request')
-        if not request or not request.user.is_authenticated:
-            return False
-        user = request.user
-        if user.is_admin_user:
-            return True
-        from django.db.models import Q
-        return Enrollment.objects.filter(
-            user=user,
-            is_active=True
-        ).filter(
-            Q(module=obj) | Q(certification=obj.certification)
-        ).exists()
+    def get_quiz_id(self, obj):
+        quiz = obj.quizzes.filter(quiz_type='MODULE_QUIZ').order_by('id').first()
+        return quiz.id if quiz else None
 
 
 class CertificationListSerializer(serializers.ModelSerializer):
@@ -97,11 +84,7 @@ class CertificationListSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         if not request or not request.user.is_authenticated:
             return False
-        return Enrollment.objects.filter(
-            user=request.user,
-            certification=obj,
-            is_active=True
-        ).exists()
+        return True  # formations gratuites
 
 
 class CertificationDetailSerializer(serializers.ModelSerializer):
@@ -112,6 +95,7 @@ class CertificationDetailSerializer(serializers.ModelSerializer):
     is_enrolled = serializers.SerializerMethodField()
     user_enrolled_modules = serializers.SerializerMethodField()
     user_progress_percent = serializers.SerializerMethodField()
+    final_exam_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Certification
@@ -120,28 +104,24 @@ class CertificationDetailSerializer(serializers.ModelSerializer):
             'level', 'level_display', 'estimated_hours', 'price',
             'thumbnail', 'prerequisites', 'learning_outcomes', 'badge_name',
             'total_modules', 'total_videos', 'is_enrolled', 'user_enrolled_modules',
-            'user_progress_percent', 'modules', 'created_at'
+            'user_progress_percent', 'final_exam_id', 'modules', 'created_at'
         ]
+
+    def get_final_exam_id(self, obj):
+        quiz = obj.quizzes.filter(quiz_type='FINAL_EXAM').order_by('id').first()
+        return quiz.id if quiz else None
 
     def get_is_enrolled(self, obj):
         request = self.context.get('request')
         if not request or not request.user.is_authenticated:
             return False
-        if request.user.is_admin_user:
-            return True
-        return Enrollment.objects.filter(user=request.user, certification=obj, is_active=True).exists()
+        return True  # formations gratuites
 
     def get_user_enrolled_modules(self, obj):
         request = self.context.get('request')
         if not request or not request.user.is_authenticated:
             return []
-        if request.user.is_admin_user:
-            return list(obj.modules.values_list('id', flat=True))
-        return list(Enrollment.objects.filter(
-            user=request.user,
-            module__certification=obj,
-            is_active=True
-        ).values_list('module_id', flat=True))
+        return list(obj.modules.values_list('id', flat=True))  # formations gratuites
 
     def get_user_progress_percent(self, obj):
         request = self.context.get('request')

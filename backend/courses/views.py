@@ -151,3 +151,45 @@ class AdminVideoViewSet(viewsets.ModelViewSet):
         if chapter_id:
             queryset = queryset.filter(chapter_id=chapter_id)
         return queryset
+
+
+class AdminVideoUploadTokenView(APIView):
+    """
+    Délivre un jeton d'upload "client" Vercel Blob pour téléverser une vidéo
+    directement depuis le navigateur (contourne la limite de 4,5 Mo des
+    fonctions Vercel). Même format que generateClientTokenFromReadWriteToken
+    du SDK @vercel/blob.
+    """
+    permission_classes = [IsAdminUserPermission]
+
+    MAX_VIDEO_BYTES = 5 * 1024 * 1024 * 1024  # 5 Go
+
+    def post(self, request):
+        import base64, hashlib, hmac, json, os, re, time, uuid
+
+        rw_token = os.environ.get('BLOB_READ_WRITE_TOKEN', '')
+        parts = rw_token.split('_')
+        if len(parts) < 4 or not parts[3]:
+            return Response(
+                {"error": "Stockage vidéo non configuré (BLOB_READ_WRITE_TOKEN manquant)."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        store_id = parts[3]
+
+        filename = str(request.data.get('filename') or 'video.mp4')
+        base, ext = os.path.splitext(os.path.basename(filename))
+        safe_base = re.sub(r'[^A-Za-z0-9_-]+', '-', base).strip('-')[:60] or 'video'
+        safe_ext = re.sub(r'[^A-Za-z0-9]', '', ext)[:5].lower() or 'mp4'
+        pathname = f"videos/{uuid.uuid4().hex[:12]}-{safe_base}.{safe_ext}"
+
+        payload = base64.b64encode(json.dumps({
+            "pathname": pathname,
+            "allowedContentTypes": ["video/*"],
+            "maximumSizeInBytes": self.MAX_VIDEO_BYTES,
+            "validUntil": int((time.time() + 3600) * 1000),
+        }, separators=(',', ':')).encode()).decode()
+        signature = hmac.new(rw_token.encode(), payload.encode(), hashlib.sha256).hexdigest()
+        client_token = "vercel_blob_client_{}_{}".format(
+            store_id, base64.b64encode(f"{signature}.{payload}".encode()).decode()
+        )
+        return Response({"pathname": pathname, "client_token": client_token})

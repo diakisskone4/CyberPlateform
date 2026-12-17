@@ -30,7 +30,10 @@ class Certificate(models.Model):
         verbose_name = "Certificat Numérique"
         verbose_name_plural = "Certificats Numériques"
 
-    def generate_qr_code(self, base_url="http://localhost:5173/verify"):
+    def generate_qr_code(self, base_url=None):
+        if not base_url:
+            import os
+            base_url = os.environ.get("SITE_URL", "https://cyberplateforme-xi.vercel.app").rstrip("/") + "/verify"
         verification_link = f"{base_url}/{self.certificate_code}"
         qr = qrcode.QRCode(
             version=1,
@@ -40,7 +43,7 @@ class Certificate(models.Model):
         )
         qr.add_data(verification_link)
         qr.make(fit=True)
-        img = qr.make_image(fill_color="#00f0ff", back_color="#0b0f19")
+        img = qr.make_image(fill_color="#111111", back_color="#ffffff")
         buffered = io.BytesIO()
         img.save(buffered, format="PNG")
         img_str = base64.b64encode(buffered.getvalue()).decode()

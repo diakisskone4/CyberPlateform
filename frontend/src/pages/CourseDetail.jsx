@@ -154,67 +154,38 @@ const CourseDetail = () => {
             )}
           </div>
 
-          {/* Pricing & Orange Money Box */}
+          {/* Accès gratuit */}
           <div className="glass-card p-6 rounded-2xl bg-slate-900/90 border border-slate-700/80 space-y-6">
             <div className="space-y-1">
               <span className="text-xs text-slate-400 uppercase tracking-wider block font-mono">
                 Tarif Certification Complète
               </span>
               <div className="flex items-baseline gap-2">
-                <span className="text-3xl font-heading font-black text-white">
-                  {Number(course.price).toLocaleString()}
-                </span>
-                <span className="text-sm font-semibold text-cyan-400 font-mono">FCFA</span>
+                <span className="text-3xl font-heading font-black text-emerald-400">Gratuit</span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Accès illimité à tous les modules, examens et délivrance du certificat.
+                Accès illimité à tous les modules, quiz, examen final et délivrance du certificat.
               </p>
             </div>
 
-            {/* Actions */}
             <div className="space-y-3">
-              {course.is_enrolled ? (
-                <button
-                  onClick={handleResumeCourse}
-                  className="btn-cyber w-full py-3 text-sm font-bold flex items-center justify-center gap-2"
-                >
-                  <Play className="w-4 h-4" />
-                  Accéder à la Salle de Cours
-                </button>
-              ) : (
-                <button
-                  onClick={() => handleOpenPayment({
-                    id: course.id,
-                    title: course.title,
-                    price: course.price,
-                    type: 'certification',
-                    target_type: 'CERTIFICATION'
-                  })}
-                  className="btn-orange w-full py-3.5 text-sm font-bold flex items-center justify-center gap-2"
-                >
-                  <Smartphone className="w-4 h-4" />
-                  Payer via Orange Money
-                </button>
-              )}
+              <button
+                onClick={handleResumeCourse}
+                className="btn-cyber w-full py-3 text-sm font-bold flex items-center justify-center gap-2"
+              >
+                <Play className="w-4 h-4" />
+                {isAuthenticated ? 'Accéder à la Salle de Cours' : 'Commencer gratuitement'}
+              </button>
 
-              {/* Start with first free video */}
-              {course.modules?.[0]?.chapters?.[0]?.videos?.[0] && (
+              {isAuthenticated && course.final_exam_id && (
                 <Link
-                  to={`/learn/${course.modules[0].chapters[0].videos[0].id}`}
-                  className="btn-secondary w-full py-2.5 text-xs flex items-center justify-center gap-2 text-emerald-400 hover:text-white"
+                  to={`/quiz/${course.final_exam_id}`}
+                  className="btn-secondary w-full py-2.5 text-xs flex items-center justify-center gap-2"
                 >
-                  <Unlock className="w-3.5 h-3.5" />
-                  Visionner les 2 vidéos gratuites
+                  <Award className="w-3.5 h-3.5" />
+                  Passer l'Examen Final
                 </Link>
               )}
-            </div>
-
-            <div className="p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 text-xs text-slate-300 space-y-1 font-mono">
-              <div className="text-orange-400 font-bold flex items-center gap-1">
-                <Smartphone className="w-3.5 h-3.5" />
-                Orange Money Mali :
-              </div>
-              <p className="text-white font-bold text-sm">+223 72 61 92 78</p>
             </div>
           </div>
         </div>
@@ -227,7 +198,7 @@ const CourseDetail = () => {
             Programme Pédagogique Détaillé
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Les deux premières vidéos de chaque module sont accessibles gratuitement. Cliquez pour dérouler les chapitres.
+            Toutes les vidéos sont accessibles gratuitement. Cliquez pour dérouler les chapitres.
           </p>
         </div>
 
@@ -258,25 +229,13 @@ const CourseDetail = () => {
                   </div>
 
                   <div className="flex items-center gap-3 shrink-0">
-                    {/* Module Price / Buy Option */}
-                    {!isModuleEnrolled && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-mono font-bold text-slate-300">
-                          {Number(mod.price).toLocaleString()} FCFA
-                        </span>
-                        <button
-                          onClick={() => handleOpenPayment({
-                            id: mod.id,
-                            title: `Module ${mod.order} : ${mod.title}`,
-                            price: mod.price,
-                            type: 'module',
-                            target_type: 'MODULE'
-                          })}
-                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-orange-500/20 text-orange-400 border border-orange-500/40 hover:bg-orange-500/30 transition-colors cursor-pointer"
-                        >
-                          Acheter ce module
-                        </button>
-                      </div>
+                    {isAuthenticated && mod.quiz_id && (
+                      <Link
+                        to={`/quiz/${mod.quiz_id}`}
+                        className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500/30 transition-colors"
+                      >
+                        Quiz du module
+                      </Link>
                     )}
 
                     <button

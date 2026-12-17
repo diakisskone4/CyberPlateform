@@ -55,12 +55,20 @@ class UpdateVideoProgressView(APIView):
         ).count()
         module_percent = round((completed_module_videos / total_module_videos) * 100) if total_module_videos > 0 else 0
 
+        # Le certificat peut aussi être débloqué en terminant la dernière vidéo
+        # (si tous les quiz étaient déjà réussis).
+        certificate_code = None
+        if progress.is_completed:
+            certificate_code = QuizSubmitView._try_issue_certificate(request, module.certification)
+
         return Response({
             "success": True,
             "video_id": video.id,
             "watched_seconds": progress.watched_seconds,
             "is_completed": progress.is_completed,
-            "module_percent": module_percent
+            "module_percent": module_percent,
+            "certificate_issued": certificate_code is not None,
+            "certificate_code": certificate_code,
         })
 
 
@@ -161,9 +169,11 @@ class ModuleQuizDetailView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request, module_id):
-        quiz = get_object_or_404(
-            Quiz, module_id=module_id, quiz_type=Quiz.QuizType.MODULE_QUIZ
-        )
+        quiz = Quiz.objects.filter(
+            module_id=module_id, quiz_type=Quiz.QuizType.MODULE_QUIZ
+        ).order_by('id').first()
+        if not quiz:
+            return Response({"error": "Aucun quiz pour ce module."}, status=status.HTTP_404_NOT_FOUND)
         serializer = StudentQuizSerializer(quiz)
 
         previous_attempts = QuizAttempt.objects.filter(user=request.user, quiz=quiz)
@@ -200,7 +210,11 @@ class QuizSubmitView(APIView):
             correct_choice = q.choices.filter(is_correct=True).first()
             
             is_q_correct = False
-            if correct_choice and chosen_choice_id and (int(chosen_choice_id) == correct_choice.id):
+            try:
+                chosen_choice_id = int(chosen_choice_id) if chosen_choice_id is not None else None
+            except (TypeError, ValueError):
+                chosen_choice_id = None
+            if correct_choice and chosen_choice_id and chosen_choice_id == correct_choice.id:
                 is_q_correct = True
                 earned_points += q_points
 
@@ -242,38 +256,8 @@ class QuizSubmitView(APIView):
         cert = quiz.certification or (quiz.module.certification if quiz.module else None)
 
         if cert and passed:
-            # Check conditions for certificate:
-            # 1. Final exam passed (if exists)
-            # 2. All videos completed
-            total_vids = Video.objects.filter(chapter__module__certification=cert).count()
-            completed_vids = VideoProgress.objects.filter(
-                user=request.user,
-                video__chapter__module__certification=cert,
-                is_completed=True
-            ).count()
-
-            if total_vids > 0 and completed_vids >= total_vids:
-                # Issue certificate!
-                certif_obj, created = Certificate.objects.get_or_create(
-                    user=request.user,
-                    certification=cert,
-                    defaults={'final_score': percentage}
-                )
-                if not certif_obj.qr_code_data_uri:
-                    certif_obj.generate_qr_code()
-                    certif_obj.save()
-
-                certificate_issued = True
-                certificate_code = certif_obj.certificate_code
-
-                if created:
-                    Notification.objects.create(
-                        user=request.user,
-                        title=f"Certificat Obtenu : {cert.title}",
-                        message=f"Félicitations ! Votre certificat d'accomplissement en cybersécurité pour '{cert.title}' est maintenant disponible avec le numéro unique {certificate_code}.",
-                        notification_type=Notification.Type.CERTIFICATE_ISSUED,
-                        link_url=f"/certificates"
-                    )
+            certificate_code = self._try_issue_certificate(request, cert)
+            certificate_issued = certificate_code is not None
 
         return Response({
             "attempt_id": attempt.id,
@@ -286,6 +270,60 @@ class QuizSubmitView(APIView):
             "certificate_issued": certificate_issued,
             "certificate_code": certificate_code
         })
+
+
+    @staticmethod
+    def _try_issue_certificate(request, cert):
+        """
+        Délivre le certificat si :
+          1. toutes les vidéos de la certification sont terminées ;
+          2. tous les quiz de la certification (modules + examen final) sont réussis.
+        Retourne le numéro du certificat, ou None si les conditions ne sont pas remplies.
+        """
+        user = request.user
+        total_vids = Video.objects.filter(chapter__module__certification=cert).count()
+        completed_vids = VideoProgress.objects.filter(
+            user=user, video__chapter__module__certification=cert, is_completed=True
+        ).count()
+        if total_vids == 0 or completed_vids < total_vids:
+            return None
+
+        from django.db.models import Q
+        cert_quizzes = Quiz.objects.filter(Q(certification=cert) | Q(module__certification=cert)).distinct()
+        best_scores = []
+        final_exam_score = None
+        for q in cert_quizzes:
+            best = QuizAttempt.objects.filter(user=user, quiz=q, passed=True).order_by('-percentage').first()
+            if not best:
+                return None
+            best_scores.append(best.percentage)
+            if q.quiz_type == Quiz.QuizType.FINAL_EXAM:
+                final_exam_score = best.percentage
+
+        if final_exam_score is not None:
+            final_score = final_exam_score
+        elif best_scores:
+            final_score = round(sum(best_scores) / len(best_scores), 1)
+        else:
+            final_score = 100.0
+
+        certif_obj, created = Certificate.objects.get_or_create(
+            user=user, certification=cert, defaults={'final_score': final_score}
+        )
+        verify_base = f"{request.scheme}://{request.get_host()}/verify"
+        if created or 'localhost' in (certif_obj.qr_code_data_uri or '') or not certif_obj.qr_code_data_uri:
+            certif_obj.generate_qr_code(base_url=verify_base)
+            certif_obj.save()
+
+        if created:
+            Notification.objects.create(
+                user=user,
+                title=f"Certificat Obtenu : {cert.title}",
+                message=f"Félicitations ! Votre certificat pour '{cert.title}' est disponible avec le numéro unique {certif_obj.certificate_code}.",
+                notification_type=Notification.Type.CERTIFICATE_ISSUED,
+                link_url="/certificates"
+            )
+        return certif_obj.certificate_code
 
 
 # Admin Quiz ViewSets

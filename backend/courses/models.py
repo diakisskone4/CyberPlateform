@@ -109,40 +109,12 @@ class Video(models.Model):
 
     @property
     def is_free_by_rule(self):
-        """
-        Règle : Le Module 1 (premier module, par ordre d'affichage) de chaque
-        certification est entièrement gratuit. Tous les autres modules sont payants.
-        Ou si is_free_override est True sur la vidéo elle-même (force le gratuit
-        au cas par cas, quel que soit le module).
-        """
-        if self.is_free_override:
-            return True
-        module = self.chapter.module
-        first_module = Module.objects.filter(
-            certification=module.certification
-        ).order_by('order', 'id').first()
-        if first_module and module.id == first_module.id:
-            return True
-        return False
+        """Toutes les formations sont désormais gratuites."""
+        return True
 
     def is_accessible_to_user(self, user):
-        if self.is_free_by_rule:
-            return True
-        if not user or not user.is_authenticated:
-            return False
-        if user.is_admin_user:
-            return True
-        # Vérifier si l'utilisateur possède une inscription active pour le module OU pour la certification
-        from payments.models import Enrollment
-        has_enrollment = Enrollment.objects.filter(
-            user=user,
-            is_active=True
-        ).filter(
-            models.Q(module=self.chapter.module) | 
-            models.Q(certification=self.chapter.module.certification)
-        ).exists()
-        return has_enrollment
+        """Accès libre à toutes les vidéos (formations gratuites)."""
+        return True
 
     def __str__(self):
-        free_tag = "[GRATUIT]" if self.is_free_by_rule else "[PAYANT]"
-        return f"{self.title} {free_tag} (Ch. {self.chapter.order})"
+        return f"{self.title} (Ch. {self.chapter.order})"

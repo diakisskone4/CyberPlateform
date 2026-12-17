@@ -169,7 +169,7 @@ const Catalog = () => {
                   <div>
                     <span className="text-[10px] text-slate-500 block uppercase">Certification</span>
                     <span className="font-heading font-black text-xl text-cyan-400">
-                      {Number(cert.price).toLocaleString()} <span className="text-xs font-normal text-slate-400">FCFA</span>
+                      Gratuit
                     </span>
                   </div>
 

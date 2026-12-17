@@ -4,6 +4,7 @@ import {
   ChevronUp, Unlock, Lock, Video as VideoIcon, DollarSign, 
   Clock, Check, X, AlertCircle, Loader2 
 } from 'lucide-react';
+import { put } from '@vercel/blob/client';
 import { coursesAPI } from '../../api';
 
 const AdminCourses = () => {
@@ -24,6 +25,8 @@ const AdminCourses = () => {
   const [videoForm, setVideoForm] = useState({ chapter: '', title: '', order: 1, video_url: '', duration_seconds: 400, is_free_override: false });
   const [selectedChapterId, setSelectedChapterId] = useState(null);
   const [formError, setFormError] = useState('');
+  const [videoFile, setVideoFile] = useState(null);
+  const [uploadProgress, setUploadProgress] = useState(null);
 
   useEffect(() => {
     fetchCertifications();
@@ -96,23 +99,63 @@ const AdminCourses = () => {
     }
   };
 
+  const handleVideoFileChange = (file) => {
+    setVideoFile(file || null);
+    if (!file) return;
+    // Pré-remplit le titre et lit la durée réelle de la vidéo
+    if (!videoForm.title) {
+      setVideoForm((prev) => ({ ...prev, title: file.name.replace(/\.[^.]+$/, '') }));
+    }
+    const probe = document.createElement('video');
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => {
+      if (Number.isFinite(probe.duration) && probe.duration > 0) {
+        setVideoForm((prev) => ({ ...prev, duration_seconds: Math.round(probe.duration) }));
+      }
+      URL.revokeObjectURL(probe.src);
+    };
+    probe.src = URL.createObjectURL(file);
+  };
+
   const handleSaveVideo = async (e) => {
     e.preventDefault();
     setFormError('');
+    if (!videoFile) {
+      setFormError('Choisissez un fichier vidéo à téléverser.');
+      return;
+    }
     try {
+      // 1. Jeton d'upload signé par le backend (admin uniquement)
+      setUploadProgress(0);
+      const tokenRes = await coursesAPI.getVideoUploadToken({ filename: videoFile.name });
+      const { pathname, client_token } = tokenRes.data;
+
+      // 2. Upload direct navigateur -> Vercel Blob (multipart pour les gros fichiers)
+      const blob = await put(pathname, videoFile, {
+        access: 'public',
+        token: client_token,
+        contentType: videoFile.type || 'video/mp4',
+        multipart: true,
+        onUploadProgress: ({ percentage }) => setUploadProgress(Math.round(percentage)),
+      });
+
+      // 3. Enregistrement de la vidéo avec son URL publique
       await coursesAPI.createVideo({
         chapter: selectedChapterId,
         title: videoForm.title,
         order: videoForm.order,
         duration_seconds: videoForm.duration_seconds,
-        is_free_override: videoForm.is_free_override,
-        video_url: videoForm.video_url,
+        is_free_override: true,
+        video_url: blob.url,
       });
 
       setVideoModalOpen(false);
+      setVideoFile(null);
       loadFullCertification(selectedCert.slug);
     } catch (err) {
-      setFormError(err.message || formatApiError(err));
+      setFormError(err.response ? formatApiError(err) : (err.message || "Échec du téléversement de la vidéo."));
+    } finally {
+      setUploadProgress(null);
     }
   };
 
@@ -299,6 +342,8 @@ const AdminCourses = () => {
                               onClick={() => {
                                 setSelectedChapterId(ch.id);
                                 setVideoForm({ chapter: ch.id, title: '', order: (ch.videos?.length || 0) + 1, video_url: '', duration_seconds: 420, is_free_override: false });
+                                setVideoFile(null);
+                                setFormError("");
                                 setVideoModalOpen(true);
                               }}
                               className="text-[11px] text-cyan-400 hover:underline flex items-center gap-1 cursor-pointer"
@@ -499,46 +544,51 @@ const AdminCourses = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Lien de la vidéo (YouTube, Vimeo, ou lien direct .mp4)</label>
+                <label className="block text-slate-300 mb-1">Fichier vidéo (MP4, WebM, MOV…)</label>
                 <input
-                  type="url"
+                  type="file"
+                  accept="video/*"
                   required
-                  placeholder="https://www.youtube.com/watch?v=... ou https://..."
-                  value={videoForm.video_url}
-                  onChange={(e) => setVideoForm({ ...videoForm, video_url: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder:text-slate-600"
+                  disabled={uploadProgress !== null}
+                  onChange={(e) => handleVideoFileChange(e.target.files?.[0])}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white file:mr-3 file:px-3 file:py-1 file:rounded-lg file:border-0 file:bg-cyan-500/20 file:text-cyan-300"
+                />
+                {videoFile && (
+                  <p className="text-[11px] text-slate-500 mt-1 font-mono">
+                    {videoFile.name} • {(videoFile.size / (1024 * 1024)).toFixed(1)} Mo
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="block text-slate-300 mb-1">Durée (secondes, détectée automatiquement)</label>
+                <input
+                  type="number"
+                  value={videoForm.duration_seconds}
+                  onChange={(e) => setVideoForm({ ...videoForm, duration_seconds: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-300 mb-1">Durée (secondes)</label>
-                  <input
-                    type="number"
-                    value={videoForm.duration_seconds}
-                    onChange={(e) => setVideoForm({ ...videoForm, duration_seconds: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white"
-                  />
+              {formError && videoModalOpen && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />{formError}
                 </div>
-                <div className="flex items-center pt-5">
-                  <label className="flex items-center gap-2 cursor-pointer text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={videoForm.is_free_override}
-                      onChange={(e) => setVideoForm({ ...videoForm, is_free_override: e.target.checked })}
-                      className="rounded"
-                    />
-                    <span>Forcer l'accès gratuit</span>
-                  </label>
+              )}
+              {uploadProgress !== null && (
+                <div className="space-y-1">
+                  <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-cyan-400 transition-all" style={{ width: `${uploadProgress}%` }} />
+                  </div>
+                  <p className="text-[11px] text-cyan-300 font-mono">Téléversement… {uploadProgress}%</p>
                 </div>
-              </div>
+              )}
               <p className="text-[11px] text-slate-500 font-mono">
-                Colle un lien YouTube, Vimeo, ou un lien direct .mp4. Le Module 1 de chaque certification est automatiquement gratuit pour tous.
+                La vidéo est envoyée directement vers le stockage Vercel Blob. Toutes les vidéos sont gratuites.
               </p>
 
               <div className="pt-2 flex justify-end gap-2">
                 <button type="button" onClick={() => setVideoModalOpen(false)} className="btn-secondary text-xs px-3 py-1.5">Annuler</button>
-                <button type="submit" className="btn-cyber text-xs px-4 py-1.5">
-                  Enregistrer la vidéo
+                <button type="submit" disabled={uploadProgress !== null} className="btn-cyber text-xs px-4 py-1.5 disabled:opacity-50">
+                  {uploadProgress !== null ? 'Téléversement…' : 'Téléverser et enregistrer'}
                 </button>
               </div>
             </form>

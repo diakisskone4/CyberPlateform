@@ -40,6 +40,7 @@ export const coursesAPI = {
   createVideo: (data) => apiClient.post('/courses/admin/videos/', data),
   updateVideo: (id, data) => apiClient.put(`/courses/admin/videos/${id}/`, data),
   deleteVideo: (id) => apiClient.delete(`/courses/admin/videos/${id}/`),
+  getVideoUploadToken: (data) => apiClient.post('/courses/admin/videos/upload-token/', data),
 };
 
 export const paymentsAPI = {
