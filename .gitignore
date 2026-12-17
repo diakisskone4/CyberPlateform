@@ -22,3 +22,6 @@ frontend/dist/
 # --- Divers ---
 .DS_Store
 *.log
+.vercel
+.env*
+!frontend/.env.production

@@ -56,3 +56,4 @@ databases:
     plan: free
     databaseName: cyberwta
     user: cyberwta_user
+
