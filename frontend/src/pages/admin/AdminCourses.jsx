@@ -4,7 +4,6 @@ import {
   ChevronUp, Unlock, Lock, Video as VideoIcon, DollarSign, 
   Clock, Check, X, AlertCircle, Loader2 
 } from 'lucide-react';
-import { put } from '@vercel/blob/client';
 import { coursesAPI } from '../../api';
 
 const AdminCourses = () => {
@@ -125,19 +124,27 @@ const AdminCourses = () => {
       return;
     }
     try {
-      // 1. Jeton d'upload signé par le backend (admin uniquement)
+      // 1. URL d'upload pré-signée Cloudflare R2, délivrée par le backend (admin uniquement)
       setUploadProgress(0);
-      const tokenRes = await coursesAPI.getVideoUploadToken({ filename: videoFile.name });
-      const { pathname, client_token } = tokenRes.data;
+      const contentType = videoFile.type || 'video/mp4';
+      const tokenRes = await coursesAPI.getVideoUploadToken({ filename: videoFile.name, content_type: contentType });
+      const { upload_url, public_url } = tokenRes.data;
 
-      // 2. Upload direct navigateur -> Vercel Blob (multipart pour les gros fichiers)
-      const blob = await put(pathname, videoFile, {
-        access: 'public',
-        token: client_token,
-        contentType: videoFile.type || 'video/mp4',
-        multipart: true,
-        onUploadProgress: ({ percentage }) => setUploadProgress(Math.round(percentage)),
+      // 2. Upload direct navigateur -> R2 (XHR pour suivre la progression)
+      await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', upload_url);
+        xhr.setRequestHeader('Content-Type', contentType);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
+        };
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300
+          ? resolve()
+          : reject(new Error(`Le stockage vidéo a refusé le fichier (code ${xhr.status}).`)));
+        xhr.onerror = () => reject(new Error("Échec réseau pendant l'envoi (vérifiez la configuration CORS du bucket R2)."));
+        xhr.send(videoFile);
       });
+      const blob = { url: public_url };
 
       // 3. Enregistrement de la vidéo avec son URL publique
       await coursesAPI.createVideo({
@@ -582,7 +589,7 @@ const AdminCourses = () => {
                 </div>
               )}
               <p className="text-[11px] text-slate-500 font-mono">
-                La vidéo est envoyée directement vers le stockage Vercel Blob. Toutes les vidéos sont gratuites.
+                La vidéo est envoyée directement vers le stockage Cloudflare R2. Toutes les vidéos sont gratuites.
               </p>
 
               <div className="pt-2 flex justify-end gap-2">

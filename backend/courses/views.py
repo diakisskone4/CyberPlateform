@@ -155,41 +155,55 @@ class AdminVideoViewSet(viewsets.ModelViewSet):
 
 class AdminVideoUploadTokenView(APIView):
     """
-    Délivre un jeton d'upload "client" Vercel Blob pour téléverser une vidéo
-    directement depuis le navigateur (contourne la limite de 4,5 Mo des
-    fonctions Vercel). Même format que generateClientTokenFromReadWriteToken
-    du SDK @vercel/blob.
+    Délivre une URL d'upload pré-signée Cloudflare R2 (API compatible S3) pour
+    téléverser une vidéo directement depuis le navigateur. Le fichier ne
+    transite pas par Vercel (limite de 4,5 Mo par requête).
+
+    Variables d'environnement requises :
+      R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET,
+      R2_PUBLIC_URL (ex. https://pub-xxxx.r2.dev ou un domaine personnalisé)
     """
     permission_classes = [IsAdminUserPermission]
 
-    MAX_VIDEO_BYTES = 5 * 1024 * 1024 * 1024  # 5 Go
-
     def post(self, request):
-        import base64, hashlib, hmac, json, os, re, time, uuid
+        import os, re, uuid
+        import boto3
+        from botocore.config import Config
 
-        rw_token = os.environ.get('BLOB_READ_WRITE_TOKEN', '')
-        parts = rw_token.split('_')
-        if len(parts) < 4 or not parts[3]:
+        cfg = {k: os.environ.get(k, '').strip() for k in (
+            'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_PUBLIC_URL')}
+        missing = [k for k, v in cfg.items() if not v]
+        if missing:
             return Response(
-                {"error": "Stockage vidéo non configuré (BLOB_READ_WRITE_TOKEN manquant)."},
+                {"error": f"Stockage vidéo non configuré (variables manquantes : {', '.join(missing)})."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        store_id = parts[3]
 
         filename = str(request.data.get('filename') or 'video.mp4')
+        content_type = str(request.data.get('content_type') or 'video/mp4')
+        if not content_type.startswith('video/'):
+            return Response({"error": "Seuls les fichiers vidéo sont acceptés."}, status=status.HTTP_400_BAD_REQUEST)
+
         base, ext = os.path.splitext(os.path.basename(filename))
         safe_base = re.sub(r'[^A-Za-z0-9_-]+', '-', base).strip('-')[:60] or 'video'
         safe_ext = re.sub(r'[^A-Za-z0-9]', '', ext)[:5].lower() or 'mp4'
-        pathname = f"videos/{uuid.uuid4().hex[:12]}-{safe_base}.{safe_ext}"
+        key = f"videos/{uuid.uuid4().hex[:12]}-{safe_base}.{safe_ext}"
 
-        payload = base64.b64encode(json.dumps({
-            "pathname": pathname,
-            "allowedContentTypes": ["video/*"],
-            "maximumSizeInBytes": self.MAX_VIDEO_BYTES,
-            "validUntil": int((time.time() + 3600) * 1000),
-        }, separators=(',', ':')).encode()).decode()
-        signature = hmac.new(rw_token.encode(), payload.encode(), hashlib.sha256).hexdigest()
-        client_token = "vercel_blob_client_{}_{}".format(
-            store_id, base64.b64encode(f"{signature}.{payload}".encode()).decode()
+        s3 = boto3.client(
+            's3',
+            endpoint_url=f"https://{cfg['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
+            aws_access_key_id=cfg['R2_ACCESS_KEY_ID'],
+            aws_secret_access_key=cfg['R2_SECRET_ACCESS_KEY'],
+            region_name='auto',
+            config=Config(signature_version='s3v4'),
         )
-        return Response({"pathname": pathname, "client_token": client_token})
+        upload_url = s3.generate_presigned_url(
+            'put_object',
+            Params={'Bucket': cfg['R2_BUCKET'], 'Key': key, 'ContentType': content_type},
+            ExpiresIn=6 * 3600,
+        )
+        return Response({
+            "upload_url": upload_url,
+            "public_url": f"{cfg['R2_PUBLIC_URL'].rstrip('/')}/{key}",
+            "content_type": content_type,
+        })

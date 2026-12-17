@@ -9,3 +9,4 @@ whitenoise>=6.7,<6.8
 dj-database-url>=2.2,<2.3
 psycopg2-binary>=2.9,<2.10
 python-decouple>=3.8,<3.9
+boto3>=1.35,<2
