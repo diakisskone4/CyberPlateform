@@ -75,6 +75,13 @@ export const learningAPI = {
   updateAdminQuiz: (id, data) => apiClient.put(`/learning/admin/quizzes/${id}/`, data),
   deleteAdminQuiz: (id) => apiClient.delete(`/learning/admin/quizzes/${id}/`),
 
+  previewQuizPdf: (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiClient.post('/learning/admin/quiz-pdf/preview/', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
+  importQuizQuestions: (quizId, questions) => apiClient.post(`/learning/admin/quizzes/${quizId}/import/`, { questions }),
+
   getAdminQuestions: (params) => apiClient.get('/learning/admin/questions/', { params }),
   createAdminQuestion: (data) => apiClient.post('/learning/admin/questions/', data),
   updateAdminQuestion: (id, data) => apiClient.put(`/learning/admin/questions/${id}/`, data),

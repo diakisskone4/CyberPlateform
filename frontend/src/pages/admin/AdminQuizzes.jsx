@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Award, Plus, Edit2, Trash2, HelpCircle, CheckCircle, Clock, Loader2, X, AlertCircle } from 'lucide-react';
+import { Award, Plus, Edit2, Trash2, HelpCircle, CheckCircle, Clock, Loader2, X, AlertCircle, FileText } from 'lucide-react';
 import { learningAPI, coursesAPI } from '../../api';
+import QuizPdfImportModal from '../../components/QuizPdfImportModal';
 
 const AdminQuizzes = () => {
   const [quizzes, setQuizzes] = useState([]);
@@ -20,6 +21,8 @@ const AdminQuizzes = () => {
   const [questionModalOpen, setQuestionModalOpen] = useState(false);
   const [questionText, setQuestionText] = useState('');
   const [questionError, setQuestionError] = useState('');
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [importNotice, setImportNotice] = useState('');
   const [savingQuestion, setSavingQuestion] = useState(false);
   const [explanation, setExplanation] = useState('');
   const [points, setPoints] = useState(1);
@@ -271,6 +274,13 @@ const AdminQuizzes = () => {
                     Supprimer
                   </button>
                   <button
+                    onClick={() => { setImportNotice(''); setPdfModalOpen(true); }}
+                    className="btn-secondary text-xs px-3 py-2 flex items-center gap-1.5 text-purple-300 hover:text-white"
+                  >
+                    <FileText className="w-4 h-4" />
+                    Importer un PDF
+                  </button>
+                  <button
                     onClick={() => { resetQuestionForm(); setQuestionModalOpen(true); }}
                     className="btn-cyber text-xs px-4 py-2 flex items-center gap-1.5"
                   >
@@ -279,6 +289,12 @@ const AdminQuizzes = () => {
                   </button>
                 </div>
               </div>
+
+              {importNotice && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 shrink-0" />{importNotice}
+                </div>
+              )}
 
               {/* Questions list */}
               <div className="space-y-4">
@@ -336,6 +352,18 @@ const AdminQuizzes = () => {
           )}
         </div>
       </div>
+
+      {pdfModalOpen && selectedQuiz && (
+        <QuizPdfImportModal
+          quiz={selectedQuiz}
+          onClose={() => setPdfModalOpen(false)}
+          onImported={async (count) => {
+            setPdfModalOpen(false);
+            setImportNotice(`${count} question(s) importée(s) depuis le PDF.`);
+            await fetchQuizzes(selectedQuiz.id);
+          }}
+        />
+      )}
 
       {/* New Question Modal */}
       {questionModalOpen && (

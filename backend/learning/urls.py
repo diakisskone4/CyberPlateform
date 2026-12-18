@@ -3,7 +3,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     UpdateVideoProgressView, ResumeCourseView, MarkChapterCompleteView,
     StudentQuizDetailView, ModuleQuizDetailView, QuizSubmitView, AdminQuizViewSet,
-    AdminQuestionViewSet, AdminChoiceViewSet
+    AdminQuestionViewSet, AdminChoiceViewSet, AdminQuizPdfPreviewView, AdminQuizImportView
 )
 
 router = DefaultRouter()
@@ -23,5 +23,7 @@ urlpatterns = [
     path('modules/<int:module_id>/quiz/', ModuleQuizDetailView.as_view(), name='module_quiz_detail'),
 
     # Admin Quiz Management
+    path('admin/quiz-pdf/preview/', AdminQuizPdfPreviewView.as_view(), name='admin_quiz_pdf_preview'),
+    path('admin/quizzes/<int:pk>/import/', AdminQuizImportView.as_view(), name='admin_quiz_import'),
     path('', include(router.urls)),
 ]

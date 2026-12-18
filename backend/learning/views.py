@@ -326,6 +326,76 @@ class QuizSubmitView(APIView):
         return certif_obj.certificate_code
 
 
+class AdminQuizPdfPreviewView(APIView):
+    """Lit un PDF de quiz et renvoie les questions reconnues (aucun enregistrement)."""
+    permission_classes = [IsAdminUserPermission]
+    MAX_BYTES = 4 * 1024 * 1024  # limite des requêtes Vercel : 4,5 Mo
+
+    def post(self, request):
+        from .pdf_import import extract_text, parse_quiz_text
+        upload = request.FILES.get('file')
+        if not upload:
+            return Response({"error": "Aucun fichier PDF reçu."}, status=status.HTTP_400_BAD_REQUEST)
+        if not upload.name.lower().endswith('.pdf'):
+            return Response({"error": "Le fichier doit être un PDF."}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > self.MAX_BYTES:
+            return Response({"error": "PDF trop volumineux (4 Mo maximum)."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            text = extract_text(upload)
+        except Exception:
+            return Response({"error": "Impossible de lire ce PDF (fichier protégé ou endommagé)."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if not text.strip():
+            return Response({"error": "Ce PDF ne contient pas de texte lisible (probablement une image scannée)."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response(parse_quiz_text(text))
+
+
+class AdminQuizImportView(APIView):
+    """Ajoute en une seule fois les questions (et leurs réponses) validées dans l'aperçu."""
+    permission_classes = [IsAdminUserPermission]
+
+    def post(self, request, pk):
+        from django.db import transaction
+        quiz = get_object_or_404(Quiz, pk=pk)
+        items = request.data.get('questions') or []
+        if not isinstance(items, list) or not items:
+            return Response({"error": "Aucune question à importer."}, status=status.HTTP_400_BAD_REQUEST)
+
+        cleaned = []
+        for idx, item in enumerate(items, start=1):
+            text = str(item.get('text') or '').strip()
+            choices = [c for c in (item.get('choices') or []) if str(c.get('text') or '').strip()]
+            correct = [c for c in choices if c.get('is_correct')]
+            if not text or len(choices) < 2 or len(correct) != 1:
+                return Response({"error": f"Question {idx} invalide : un énoncé, au moins deux options et une seule bonne réponse sont requis."},
+                                status=status.HTTP_400_BAD_REQUEST)
+            try:
+                points = max(1, int(item.get('points') or 1))
+            except (TypeError, ValueError):
+                points = 1
+            cleaned.append((text, str(item.get('explanation') or '').strip(), points, choices))
+
+        start_order = (quiz.questions.order_by('-order').values_list('order', flat=True).first() or 0) + 1
+        with transaction.atomic():
+            for offset, (text, explanation, points, choices) in enumerate(cleaned):
+                question = Question.objects.create(
+                    quiz=quiz, text=text, explanation=explanation, points=points, order=start_order + offset
+                )
+                Choice.objects.bulk_create([
+                    Choice(question=question, text=str(c['text']).strip()[:500], is_correct=bool(c.get('is_correct')))
+                    for c in choices
+                ])
+            AuditLog.objects.create(
+                user=request.user,
+                action=f"Import PDF de {len(cleaned)} question(s) dans le quiz « {quiz.title} »"[:255],
+                target_model="Quiz",
+                target_id=str(quiz.id),
+                details=f"{len(cleaned)} question(s) ajoutée(s) depuis un PDF.",
+            )
+        return Response({"imported": len(cleaned)}, status=status.HTTP_201_CREATED)
+
+
 # Admin Quiz ViewSets
 class AdminQuizViewSet(viewsets.ModelViewSet):
     queryset = Quiz.objects.all().order_by('id')
