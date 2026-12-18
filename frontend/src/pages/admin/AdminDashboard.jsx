@@ -3,17 +3,36 @@ import { Link } from 'react-router-dom';
 import { 
   Users, Smartphone, Award, BookOpen, DollarSign, 
   CheckCircle, AlertTriangle, Clock, ArrowRight, 
-  Settings, ShieldCheck, Loader2, BarChart2 
+  Settings, ShieldCheck, Loader2, BarChart2, HardDrive 
 } from 'lucide-react';
-import { paymentsAPI } from '../../api';
+import { paymentsAPI, coursesAPI } from '../../api';
 
 const AdminDashboard = () => {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [storage, setStorage] = useState(null);
+  const [storageError, setStorageError] = useState('');
 
   useEffect(() => {
     fetchStats();
+    fetchStorage();
   }, []);
+
+  const fetchStorage = async () => {
+    setStorageError('');
+    try {
+      const res = await coursesAPI.getStorageStats();
+      setStorage(res.data);
+    } catch (err) {
+      setStorageError(err.response?.data?.error || "Impossible de lire l'espace de stockage.");
+    }
+  };
+
+  const formatBytes = (bytes) => {
+    if (!bytes) return '0 Mo';
+    const gb = bytes / 1024 ** 3;
+    return gb >= 1 ? `${gb.toFixed(2)} Go` : `${(bytes / 1024 ** 2).toFixed(1)} Mo`;
+  };
 
   const fetchStats = async () => {
     setLoading(true);
@@ -124,6 +143,60 @@ const AdminDashboard = () => {
             {metrics.total_quiz_attempts || 0} tentatives d'évaluations
           </span>
         </div>
+      </div>
+
+      {/* Stockage vidéo (Cloudflare R2) */}
+      <div className="glass-card p-6 rounded-2xl border border-slate-800 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <HardDrive className="w-5 h-5 text-cyan-400" />
+            <h3 className="font-heading font-bold text-base text-white">Stockage vidéo</h3>
+            <span className="text-[10px] font-mono text-slate-500 uppercase">Cloudflare R2</span>
+          </div>
+          <button onClick={fetchStorage} className="text-[11px] text-slate-400 hover:text-white font-mono">Actualiser</button>
+        </div>
+
+        {storageError ? (
+          <p className="text-xs text-red-300">{storageError}</p>
+        ) : !storage ? (
+          <div className="flex items-center gap-2 text-xs text-slate-400"><Loader2 className="w-4 h-4 animate-spin" /> Calcul de l'espace utilisé...</div>
+        ) : !storage.configured ? (
+          <p className="text-xs text-amber-300">Stockage non configuré (variables manquantes : {storage.missing?.join(', ')}).</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div>
+                <span className="text-[11px] text-slate-400 block">Espace utilisé</span>
+                <span className="text-2xl font-heading font-black text-white">{formatBytes(storage.total_bytes)}</span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 block">Fichiers dans le bucket</span>
+                <span className="text-2xl font-heading font-black text-white">{storage.object_count}</span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 block">Vidéos au catalogue</span>
+                <span className="text-2xl font-heading font-black text-white">{storage.videos_in_catalog}</span>
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-400 block">Coût estimé / mois</span>
+                <span className="text-2xl font-heading font-black text-emerald-400">{storage.estimated_monthly_cost_usd.toFixed(2)} $</span>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full ${storage.total_bytes > storage.free_tier_bytes ? 'bg-amber-400' : 'bg-cyan-400'}`}
+                  style={{ width: `${Math.min(100, (storage.total_bytes / storage.free_tier_bytes) * 100)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 font-mono">
+                {storage.total_bytes > storage.free_tier_bytes
+                  ? `Quota gratuit de ${formatBytes(storage.free_tier_bytes)} dépassé : facturation à l'usage (~0,015 $/Go/mois, lectures gratuites).`
+                  : `${formatBytes(storage.total_bytes)} sur ${formatBytes(storage.free_tier_bytes)} gratuits. Au-delà : ~0,015 $/Go/mois, lectures gratuites.`}
+              </p>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Admin Modules Navigation Cards */}
