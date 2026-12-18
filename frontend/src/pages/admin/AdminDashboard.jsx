@@ -168,32 +168,39 @@ const AdminDashboard = () => {
               <div>
                 <span className="text-[11px] text-slate-400 block">Espace utilisé</span>
                 <span className="text-2xl font-heading font-black text-white">{formatBytes(storage.total_bytes)}</span>
+                <span className="text-[11px] text-slate-500 block">sur {formatBytes(storage.quota_bytes)}</span>
               </div>
               <div>
-                <span className="text-[11px] text-slate-400 block">Fichiers dans le bucket</span>
-                <span className="text-2xl font-heading font-black text-white">{storage.object_count}</span>
+                <span className="text-[11px] text-slate-400 block">Espace disponible</span>
+                <span className="text-2xl font-heading font-black text-emerald-400">{formatBytes(storage.available_bytes)}</span>
               </div>
               <div>
                 <span className="text-[11px] text-slate-400 block">Vidéos au catalogue</span>
                 <span className="text-2xl font-heading font-black text-white">{storage.videos_in_catalog}</span>
+                <span className="text-[11px] text-slate-500 block">{storage.object_count} fichier(s) stocké(s)</span>
               </div>
               <div>
                 <span className="text-[11px] text-slate-400 block">Coût estimé / mois</span>
-                <span className="text-2xl font-heading font-black text-emerald-400">{storage.estimated_monthly_cost_usd.toFixed(2)} $</span>
+                <span className="text-2xl font-heading font-black text-white">{storage.estimated_monthly_cost_usd.toFixed(2)} $</span>
               </div>
             </div>
             <div className="space-y-1">
-              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full ${storage.total_bytes > storage.free_tier_bytes ? 'bg-amber-400' : 'bg-cyan-400'}`}
-                  style={{ width: `${Math.min(100, (storage.total_bytes / storage.free_tier_bytes) * 100)}%` }}
-                />
-              </div>
-              <p className="text-[11px] text-slate-500 font-mono">
-                {storage.total_bytes > storage.free_tier_bytes
-                  ? `Quota gratuit de ${formatBytes(storage.free_tier_bytes)} dépassé : facturation à l'usage (~0,015 $/Go/mois, lectures gratuites).`
-                  : `${formatBytes(storage.total_bytes)} sur ${formatBytes(storage.free_tier_bytes)} gratuits. Au-delà : ~0,015 $/Go/mois, lectures gratuites.`}
-              </p>
+              {(() => {
+                const pct = storage.quota_bytes ? (storage.total_bytes / storage.quota_bytes) * 100 : 0;
+                const color = pct >= 90 ? 'bg-red-500' : pct >= 75 ? 'bg-amber-400' : 'bg-cyan-400';
+                return (
+                  <>
+                    <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div className={`h-full ${color}`} style={{ width: `${Math.min(100, pct)}%` }} />
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-mono">
+                      {pct.toFixed(1)} % de l'espace de {formatBytes(storage.quota_bytes)} utilisé.
+                      {pct >= 90 ? " Espace presque plein : supprimez des vidéos ou augmentez le quota." : ''}
+                      {' '}Les 10 premiers Go sont gratuits, puis ~0,015 $/Go/mois.
+                    </p>
+                  </>
+                );
+              })()}
             </div>
           </>
         )}

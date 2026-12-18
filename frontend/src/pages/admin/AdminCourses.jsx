@@ -127,7 +127,7 @@ const AdminCourses = () => {
       // 1. URL d'upload pré-signée Cloudflare R2, délivrée par le backend (admin uniquement)
       setUploadProgress(0);
       const contentType = videoFile.type || 'video/mp4';
-      const tokenRes = await coursesAPI.getVideoUploadToken({ filename: videoFile.name, content_type: contentType });
+      const tokenRes = await coursesAPI.getVideoUploadToken({ filename: videoFile.name, content_type: contentType, size: videoFile.size });
       const { upload_url, public_url } = tokenRes.data;
 
       // 2. Upload direct navigateur -> R2 (XHR pour suivre la progression)
@@ -589,7 +589,7 @@ const AdminCourses = () => {
                 </div>
               )}
               <p className="text-[11px] text-slate-500 font-mono">
-                La vidéo est envoyée directement vers le stockage Cloudflare R2. Toutes les vidéos sont gratuites.
+                La vidéo est enregistrée dans l'espace de stockage vidéo de la plateforme (20 Go). Toutes les vidéos sont gratuites.
               </p>
 
               <div className="pt-2 flex justify-end gap-2">

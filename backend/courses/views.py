@@ -9,6 +9,7 @@ from .serializers import (
     AdminChapterSerializer, AdminVideoSerializer
 )
 from authentication.views import IsAdminUserPermission
+from .storage import get_r2_config, get_r2_client, get_usage, get_quota_bytes
 
 class CertificationListView(generics.ListAPIView):
     serializer_class = CertificationListSerializer
@@ -153,29 +154,6 @@ class AdminVideoViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-R2_ENV_KEYS = ('R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_PUBLIC_URL')
-
-
-def get_r2_config():
-    """Retourne (config, liste des variables manquantes)."""
-    import os
-    cfg = {k: os.environ.get(k, '').strip() for k in R2_ENV_KEYS}
-    return cfg, [k for k, v in cfg.items() if not v]
-
-
-def get_r2_client(cfg):
-    import boto3
-    from botocore.config import Config
-    return boto3.client(
-        's3',
-        endpoint_url=f"https://{cfg['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
-        aws_access_key_id=cfg['R2_ACCESS_KEY_ID'],
-        aws_secret_access_key=cfg['R2_SECRET_ACCESS_KEY'],
-        region_name='auto',
-        config=Config(signature_version='s3v4'),
-    )
-
-
 class AdminVideoUploadTokenView(APIView):
     """
     Délivre une URL d'upload pré-signée Cloudflare R2 (API compatible S3) pour
@@ -203,12 +181,30 @@ class AdminVideoUploadTokenView(APIView):
         if not content_type.startswith('video/'):
             return Response({"error": "Seuls les fichiers vidéo sont acceptés."}, status=status.HTTP_400_BAD_REQUEST)
 
+        try:
+            size = int(request.data.get('size') or 0)
+        except (TypeError, ValueError):
+            size = 0
+        if size <= 0:
+            return Response({"error": "Taille du fichier manquante."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Quota de l'espace de stockage vidéo
+        s3 = get_r2_client(cfg)
+        quota = get_quota_bytes()
+        used, _ = get_usage(cfg, s3)
+        if used + size > quota:
+            gb = 1024 ** 3
+            return Response({
+                "error": (f"Espace de stockage insuffisant : {used / gb:.2f} Go utilisés sur {quota / gb:.0f} Go, "
+                          f"et cette vidéo fait {size / gb:.2f} Go. Supprimez des vidéos ou augmentez le quota."),
+                "used_bytes": used, "quota_bytes": quota,
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         base, ext = os.path.splitext(os.path.basename(filename))
         safe_base = re.sub(r'[^A-Za-z0-9_-]+', '-', base).strip('-')[:60] or 'video'
         safe_ext = re.sub(r'[^A-Za-z0-9]', '', ext)[:5].lower() or 'mp4'
         key = f"videos/{uuid.uuid4().hex[:12]}-{safe_base}.{safe_ext}"
 
-        s3 = get_r2_client(cfg)
         upload_url = s3.generate_presigned_url(
             'put_object',
             Params={'Bucket': cfg['R2_BUCKET'], 'Key': key, 'ContentType': content_type},
@@ -222,7 +218,7 @@ class AdminVideoUploadTokenView(APIView):
 
 
 class AdminStorageStatsView(APIView):
-    """Espace utilisé dans le bucket R2 des vidéos (tableau de bord admin)."""
+    """Espace de stockage vidéo : utilisé / quota (tableau de bord admin)."""
     permission_classes = [IsAdminUserPermission]
 
     FREE_TIER_BYTES = 10 * 1024 ** 3        # 10 Go gratuits chez Cloudflare R2
@@ -232,25 +228,22 @@ class AdminStorageStatsView(APIView):
         cfg, missing = get_r2_config()
         if missing:
             return Response({"configured": False, "missing": missing})
-
         try:
-            s3 = get_r2_client(cfg)
-            total_bytes, object_count = 0, 0
-            for page in s3.get_paginator('list_objects_v2').paginate(Bucket=cfg['R2_BUCKET']):
-                for obj in page.get('Contents', []):
-                    total_bytes += obj['Size']
-                    object_count += 1
+            total_bytes, object_count = get_usage(cfg)
         except Exception as exc:  # identifiants invalides, réseau...
             return Response(
                 {"configured": True, "error": f"Lecture du stockage impossible : {exc.__class__.__name__}"},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
+        quota = get_quota_bytes()
         billable_gb = max(0, total_bytes - self.FREE_TIER_BYTES) / 1024 ** 3
         return Response({
             "configured": True,
             "bucket": cfg['R2_BUCKET'],
             "total_bytes": total_bytes,
+            "quota_bytes": quota,
+            "available_bytes": max(0, quota - total_bytes),
             "object_count": object_count,
             "videos_in_catalog": Video.objects.exclude(video_url='').count(),
             "free_tier_bytes": self.FREE_TIER_BYTES,
