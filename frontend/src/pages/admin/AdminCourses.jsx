@@ -124,26 +124,72 @@ const AdminCourses = () => {
       return;
     }
     try {
-      // 1. URL d'upload pré-signée Cloudflare R2, délivrée par le backend (admin uniquement)
+      // 1. Le backend vérifie le quota et prépare un envoi en plusieurs morceaux
       setUploadProgress(0);
       const contentType = videoFile.type || 'video/mp4';
       const tokenRes = await coursesAPI.getVideoUploadToken({ filename: videoFile.name, content_type: contentType, size: videoFile.size });
-      const { upload_url, public_url } = tokenRes.data;
+      const { key, upload_id, part_size, part_urls, public_url } = tokenRes.data;
 
-      // 2. Upload direct navigateur -> R2 (XHR pour suivre la progression)
-      await new Promise((resolve, reject) => {
+      // 2. Envoi direct navigateur -> stockage, morceau par morceau.
+      //    Chaque morceau est renvoyé automatiquement en cas de coupure réseau.
+      const loadedByPart = new Array(part_urls.length).fill(0);
+      const refreshProgress = () => {
+        const loaded = loadedByPart.reduce((sum, n) => sum + n, 0);
+        setUploadProgress(Math.min(99, Math.round((loaded / videoFile.size) * 100)));
+      };
+
+      const sendPart = (index) => new Promise((resolve, reject) => {
+        const start = index * part_size;
+        const chunk = videoFile.slice(start, Math.min(start + part_size, videoFile.size));
         const xhr = new XMLHttpRequest();
-        xhr.open('PUT', upload_url);
-        xhr.setRequestHeader('Content-Type', contentType);
-        xhr.upload.onprogress = (ev) => {
-          if (ev.lengthComputable) setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
+        xhr.open('PUT', part_urls[index]);
+        xhr.upload.onprogress = (ev) => { loadedByPart[index] = ev.loaded; refreshProgress(); };
+        xhr.onload = () => {
+          const etag = xhr.getResponseHeader('ETag');
+          if (xhr.status >= 200 && xhr.status < 300 && etag) resolve(etag);
+          else reject(new Error(`code ${xhr.status}`));
         };
-        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300
-          ? resolve()
-          : reject(new Error(`Le stockage vidéo a refusé le fichier (code ${xhr.status}).`)));
-        xhr.onerror = () => reject(new Error("Échec réseau pendant l'envoi (vérifiez la configuration CORS du bucket R2)."));
-        xhr.send(videoFile);
+        xhr.onerror = () => reject(new Error('réseau'));
+        xhr.ontimeout = () => reject(new Error('délai dépassé'));
+        xhr.send(chunk);
       });
+
+      const sendPartWithRetry = async (index) => {
+        const MAX_TRIES = 5;
+        for (let attempt = 1; ; attempt += 1) {
+          try {
+            return await sendPart(index);
+          } catch (partErr) {
+            loadedByPart[index] = 0;
+            refreshProgress();
+            if (attempt >= MAX_TRIES) {
+              throw new Error(`Envoi interrompu au morceau ${index + 1}/${part_urls.length} après ${MAX_TRIES} essais (${partErr.message}). Vérifiez votre connexion internet puis réessayez.`);
+            }
+            await new Promise((r) => setTimeout(r, 2000 * attempt));
+          }
+        }
+      };
+
+      const etags = new Array(part_urls.length);
+      let nextIndex = 0;
+      const worker = async () => {
+        while (nextIndex < part_urls.length) {
+          const index = nextIndex++;
+          etags[index] = await sendPartWithRetry(index);
+        }
+      };
+      try {
+        await Promise.all(Array.from({ length: Math.min(3, part_urls.length) }, worker));
+        await coursesAPI.completeVideoUpload({
+          key,
+          upload_id,
+          parts: etags.map((etag, i) => ({ part_number: i + 1, etag })),
+        });
+      } catch (uploadErr) {
+        coursesAPI.abortVideoUpload({ key, upload_id }).catch(() => {});
+        throw uploadErr;
+      }
+      setUploadProgress(100);
       const blob = { url: public_url };
 
       // 3. Enregistrement de la vidéo avec son URL publique

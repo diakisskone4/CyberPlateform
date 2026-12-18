@@ -4,6 +4,7 @@ from .views import (
     CertificationListView, CertificationDetailView, VideoPlaybackView,
     AdminCertificationViewSet, AdminModuleViewSet, AdminChapterViewSet, AdminVideoViewSet,
     AdminVideoUploadTokenView, AdminStorageStatsView,
+    AdminVideoUploadCompleteView, AdminVideoUploadAbortView,
 )
 
 router = DefaultRouter()
@@ -20,6 +21,8 @@ urlpatterns = [
 
     # Admin routes
     path('admin/storage/', AdminStorageStatsView.as_view(), name='admin_storage_stats'),
+    path('admin/videos/upload-complete/', AdminVideoUploadCompleteView.as_view(), name='admin_video_upload_complete'),
+    path('admin/videos/upload-abort/', AdminVideoUploadAbortView.as_view(), name='admin_video_upload_abort'),
     path('admin/videos/upload-token/', AdminVideoUploadTokenView.as_view(), name='admin_video_upload_token'),
     path('', include(router.urls)),
 ]

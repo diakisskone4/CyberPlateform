@@ -41,6 +41,8 @@ export const coursesAPI = {
   updateVideo: (id, data) => apiClient.put(`/courses/admin/videos/${id}/`, data),
   deleteVideo: (id) => apiClient.delete(`/courses/admin/videos/${id}/`),
   getStorageStats: () => apiClient.get('/courses/admin/storage/'),
+  completeVideoUpload: (data) => apiClient.post('/courses/admin/videos/upload-complete/', data),
+  abortVideoUpload: (data) => apiClient.post('/courses/admin/videos/upload-abort/', data),
   getVideoUploadToken: (data) => apiClient.post('/courses/admin/videos/upload-token/', data),
 };
 

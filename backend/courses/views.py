@@ -205,16 +205,73 @@ class AdminVideoUploadTokenView(APIView):
         safe_ext = re.sub(r'[^A-Za-z0-9]', '', ext)[:5].lower() or 'mp4'
         key = f"videos/{uuid.uuid4().hex[:12]}-{safe_base}.{safe_ext}"
 
-        upload_url = s3.generate_presigned_url(
-            'put_object',
-            Params={'Bucket': cfg['R2_BUCKET'], 'Key': key, 'ContentType': content_type},
-            ExpiresIn=6 * 3600,
-        )
+        # Envoi en plusieurs morceaux (multipart) : chaque morceau est renvoyé en
+        # cas de coupure réseau, et la taille n'est plus limitée à 5 Go.
+        part_size = max(16 * 1024 * 1024, -(-size // 9000))      # >= 16 Mo, <= 9000 morceaux
+        part_count = max(1, -(-size // part_size))
+        mpu = s3.create_multipart_upload(Bucket=cfg['R2_BUCKET'], Key=key, ContentType=content_type)
+        upload_id = mpu['UploadId']
+        part_urls = [
+            s3.generate_presigned_url(
+                'upload_part',
+                Params={'Bucket': cfg['R2_BUCKET'], 'Key': key, 'UploadId': upload_id, 'PartNumber': n},
+                ExpiresIn=24 * 3600,
+            )
+            for n in range(1, part_count + 1)
+        ]
         return Response({
-            "upload_url": upload_url,
+            "key": key,
+            "upload_id": upload_id,
+            "part_size": part_size,
+            "part_urls": part_urls,
             "public_url": f"{cfg['R2_PUBLIC_URL'].rstrip('/')}/{key}",
             "content_type": content_type,
         })
+
+
+class AdminVideoUploadCompleteView(APIView):
+    """Assemble les morceaux envoyés (fin de l'envoi multipart)."""
+    permission_classes = [IsAdminUserPermission]
+
+    def post(self, request):
+        cfg, missing = get_r2_config()
+        if missing:
+            return Response({"error": "Stockage vidéo non configuré."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        key = str(request.data.get('key') or '')
+        upload_id = str(request.data.get('upload_id') or '')
+        parts = request.data.get('parts') or []
+        if not key.startswith('videos/') or not upload_id or not parts:
+            return Response({"error": "Paramètres d'envoi invalides."}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            clean_parts = sorted(
+                ({"PartNumber": int(p['part_number']), "ETag": str(p['etag'])} for p in parts),
+                key=lambda p: p["PartNumber"],
+            )
+            get_r2_client(cfg).complete_multipart_upload(
+                Bucket=cfg['R2_BUCKET'], Key=key, UploadId=upload_id,
+                MultipartUpload={"Parts": clean_parts},
+            )
+        except Exception as exc:
+            return Response({"error": f"Assemblage de la vidéo impossible : {exc.__class__.__name__}"},
+                            status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"public_url": f"{cfg['R2_PUBLIC_URL'].rstrip('/')}/{key}"})
+
+
+class AdminVideoUploadAbortView(APIView):
+    """Annule un envoi interrompu et libère les morceaux déjà envoyés."""
+    permission_classes = [IsAdminUserPermission]
+
+    def post(self, request):
+        cfg, missing = get_r2_config()
+        key = str(request.data.get('key') or '')
+        upload_id = str(request.data.get('upload_id') or '')
+        if missing or not key.startswith('videos/') or not upload_id:
+            return Response({"aborted": False})
+        try:
+            get_r2_client(cfg).abort_multipart_upload(Bucket=cfg['R2_BUCKET'], Key=key, UploadId=upload_id)
+        except Exception:
+            return Response({"aborted": False})
+        return Response({"aborted": True})
 
 
 class AdminStorageStatsView(APIView):
